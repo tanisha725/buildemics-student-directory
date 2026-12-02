@@ -298,6 +298,7 @@ To try the admin page, put your email in `ADMIN_EMAILS` **before** signing up (o
 | `BLOB_READ_WRITE_TOKEN` | no | Vercel Blob token; if empty, files are stored in Postgres |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | no | Enables “Continue with Google” |
 | `SEED_DEMO_PASSWORD`, `SEED_ADMIN_PASSWORD` | no | If set, the seed creates evaluator login accounts |
+| `SEED_ON_BUILD` | no | `1` runs the (idempotent) seed during the Vercel build |
 
 Real values live only in `.env` (git-ignored) and in the hosting provider's settings.
 
@@ -306,10 +307,10 @@ Real values live only in `.env` (git-ignored) and in the hosting provider's sett
 Production runs on **Vercel** (app) + **Neon** (Postgres) + **Vercel Blob** (private files) + **Groq** (AI).
 
 1. Push the repository to GitHub and **import it in Vercel**.
-2. In Vercel → **Storage**, create/connect a **Neon** database and a **Blob** store to the project (this adds `DATABASE_URL`, `DATABASE_URL_UNPOOLED` and `BLOB_READ_WRITE_TOKEN`). Set `DIRECT_URL` to the unpooled URL.
+2. In Vercel → **Storage**, create/connect a **Neon** database and a **Blob** store to the project (this adds `DATABASE_URL`, `DATABASE_URL_UNPOOLED` and `BLOB_READ_WRITE_TOKEN`). Prisma migrations use `DATABASE_URL_UNPOOLED` automatically.
 3. Add the remaining env vars from the table above (`BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `NEXT_PUBLIC_SITE_URL`, `GROQ_API_KEY`, `ADMIN_EMAILS`, …).
 4. Deploy. The `vercel-build` script runs `prisma generate && prisma migrate deploy && next build`, so migrations are applied on every deploy.
-5. Seed once: `DATABASE_URL=… DIRECT_URL=… npm run db:seed` from your machine.
+5. Seed the demo data: set `SEED_ON_BUILD=1` for one deploy (the seed is idempotent), or run `npm run db:seed` locally against the production database.
 6. Check `/`, `/students`, a profile page, `/sitemap.xml`, `/robots.txt` and `/llms.txt` on the live domain.
 
 ## Testing
