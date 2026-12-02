@@ -1,0 +1,289 @@
+// Buildemics Student Directory — database schema
+//
+// Privacy model in one sentence: a profile is publicly visible only when
+// `consentGiven = true AND status = PUBLISHED`. Every public query goes
+// through src/server/public-profiles.ts, which enforces that rule.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─────────────────────────── Authentication (Better Auth) ───────────────────────────
+
+enum Role {
+  STUDENT
+  ADMIN
+}
+
+model User {
+  id            String   @id
+  name          String
+  email         String   @unique
+  emailVerified Boolean  @default(false)
+  image         String?
+  role          Role     @default(STUDENT)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  sessions       Session[]
+  accounts       Account[]
+  profile        StudentProfile?
+  resumes        Resume[]
+  sourceProjects SourceProject[]
+  files          StoredFile[]
+  consentEvents  ConsentEvent[]
+  generationRuns GenerationRun[]
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime
+  token     String   @unique
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+}
+
+// ─────────────────────────── Student profile ───────────────────────────
+
+enum ProfileStatus {
+  DRAFT
+  PUBLISHED
+}
+
+enum AcademicLevel {
+  GRADE_6
+  GRADE_7
+  GRADE_8
+  GRADE_9
+  GRADE_10
+  GRADE_11
+  GRADE_12
+  UNDERGRADUATE
+  OTHER
+}
+
+model StudentProfile {
+  id     String @id @default(cuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// Public URL: /students/{slug}. Old slugs are kept in SlugRedirect.
+  slug String @unique
+
+  // Generated + student-edited content
+  name              String
+  headline          String?
+  bio               String?
+  school            String?
+  /// Human-readable, e.g. "Grade 11" or "First-year undergraduate"
+  grade             String?
+  academicLevel     AcademicLevel?
+  skills            String[]
+  /// Lower-cased copy of `skills`, used for case-insensitive filtering
+  skillTags         String[]
+  researchInterests String[]
+  /// Broad research areas from a fixed taxonomy (src/lib/taxonomy.ts)
+  subjects          String[]
+  /// ResearchExperience[] — validated by Zod (src/lib/profile-schema.ts)
+  research          Json     @default("[]")
+  /// Achievement[]
+  achievements      Json     @default("[]")
+  /// ProfileLinks
+  links             Json     @default("{}")
+
+  // Field-level visibility
+  showSchool Boolean @default(true)
+  showEmail  Boolean @default(false)
+
+  // Consent and publication — both are required for public visibility
+  consentGiven     Boolean       @default(false)
+  consentUpdatedAt DateTime?
+  status           ProfileStatus @default(DRAFT)
+  publishedAt      DateTime?
+
+  /// "Buildemics Researcher" badge — only admins can change this
+  isFeatured Boolean   @default(false)
+  featuredAt DateTime?
+
+  /// Fictional seed profile shown for demonstration
+  isDemo Boolean @default(false)
+
+  aiGeneratedAt DateTime?
+  /// Lower-cased concatenation of public fields, used by keyword search
+  searchText    String    @default("")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  projects      ProfileProject[]
+  slugRedirects SlugRedirect[]
+  consentEvents ConsentEvent[]
+
+  @@index([consentGiven, status, isFeatured, publishedAt])
+  @@index([skillTags], type: Gin)
+  @@index([subjects], type: Gin)
+  @@index([academicLevel])
+}
+
+/// A project as shown on the public profile (AI-generated, then edited by the student).
+model ProfileProject {
+  id           String         @id @default(cuid())
+  profileId    String
+  profile      StudentProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  title        String
+  description  String?
+  technologies String[]
+  url          String?
+  position     Int            @default(0)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  @@index([profileId, position])
+}
+
+model SlugRedirect {
+  oldSlug   String         @id
+  profileId String
+  profile   StudentProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  createdAt DateTime       @default(now())
+}
+
+/// Append-only audit log of every consent decision.
+model ConsentEvent {
+  id        String         @id @default(cuid())
+  userId    String
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  profileId String
+  profile   StudentProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  granted   Boolean
+  /// The exact wording the student agreed to
+  statement String
+  createdAt DateTime       @default(now())
+
+  @@index([profileId, createdAt])
+}
+
+// ─────────────────────────── Source material (private) ───────────────────────────
+
+enum StorageProvider {
+  BLOB
+  DATABASE
+}
+
+/// A private uploaded file. Never served publicly.
+model StoredFile {
+  id           String          @id @default(cuid())
+  userId       String
+  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider     StorageProvider
+  /// Object key when provider = BLOB
+  blobPathname String?
+  /// File bytes when provider = DATABASE
+  data         Bytes?
+  originalName String
+  contentType  String
+  sizeBytes    Int
+  sha256       String
+  createdAt    DateTime        @default(now())
+
+  resume        Resume?
+  sourceProject SourceProject?
+
+  @@index([userId])
+}
+
+model Resume {
+  id            String     @id @default(cuid())
+  userId        String
+  user          User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fileId        String     @unique
+  file          StoredFile @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  /// Cleaned text extracted from the PDF — the AI's input, kept separate from the profile
+  extractedText String
+  pageCount     Int
+  charCount     Int
+  createdAt     DateTime   @default(now())
+
+  @@index([userId, createdAt])
+}
+
+/// Project information entered by the student as input for AI generation.
+model SourceProject {
+  id          String      @id @default(cuid())
+  userId      String
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title       String
+  description String
+  links       String[]
+  fileId      String?     @unique
+  file        StoredFile? @relation(fields: [fileId], references: [id], onDelete: SetNull)
+  /// Text extracted from an attached PDF, if any
+  fileText    String?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  @@index([userId])
+}
+
+// ─────────────────────────── AI generation log ───────────────────────────
+
+enum GenerationStatus {
+  SUCCESS
+  FAILED
+}
+
+model GenerationRun {
+  id           String           @id @default(cuid())
+  userId       String
+  user         User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status       GenerationStatus
+  model        String
+  attempts     Int
+  inputChars   Int
+  durationMs   Int
+  errorMessage String?
+  createdAt    DateTime         @default(now())
+
+  @@index([userId, createdAt])
+}
