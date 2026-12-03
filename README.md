@@ -2,7 +2,7 @@
 
 A public, searchable directory of school student researchers. Students sign up, upload a resume and their projects, get an AI-drafted research profile that they review and edit, and — only after explicit consent — publish it to a public directory that people and AI search engines can read.
 
-**Live demo:** _add deployed URL_ · **Stack:** Next.js 16 · TypeScript · Tailwind CSS · PostgreSQL · Prisma 7 · Better Auth · Groq · Vercel
+**Live demo:** https://buildemics-student-directory-iota.vercel.app · **Stack:** Next.js 16 · TypeScript · Tailwind CSS · PostgreSQL · Prisma 7 · Better Auth · Groq · Vercel
 
 ---
 
